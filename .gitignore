@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Environment variables
+.env
+
+# Node
+node_modules/
+frontend/dist/
+
+# IDE
+.vscode/
+
+# Data
+data/raw/*
+data/processed/
+
+# OS
+.DS_Store
+Thumbs.db
