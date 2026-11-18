@@ -185,3 +185,50 @@ def delete_document(document_name: str):
 
     print(f"Deleted old chunks for: {document_name}")
 
+
+#This reads the stored chunk metadata and groups chunks into documents. It returns the filename, hash, and chunk count.
+
+def list_documents():
+    client = get_qdrant_client()
+
+    if not client.collection_exists(COLLECTION_NAME):
+        return []
+
+    documents = {}
+    offset = None
+
+    while True:
+        points, next_offset = client.scroll(
+            collection_name=COLLECTION_NAME,
+            limit=100,
+            offset=offset,
+            with_payload=True,
+            with_vectors=False
+        )
+
+        for point in points:
+            payload = point.payload or {}
+
+            name = payload.get("document_name")
+            document_hash = payload.get("document_hash")
+
+            if not name:
+                continue
+
+            key = (name, document_hash)
+
+            if key not in documents:
+                documents[key] = {
+                    "filename": name,
+                    "document_hash": document_hash,
+                    "chunks": 0
+                }
+
+            documents[key]["chunks"] += 1
+
+        if next_offset is None:
+            break
+
+        offset = next_offset
+
+    return list(documents.values())
