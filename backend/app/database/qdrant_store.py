@@ -47,7 +47,7 @@ upsert()	Inserts points or updates existing points with matching IDs
 '''
 def insert_chunks(chunks, embeddings, document_name, document_hash):
 
-    if document_exists(document_hash):
+    if document_exists(document_name,document_hash):
         print(f"Document already exists: {document_name}")
         return
 
@@ -80,6 +80,7 @@ def insert_chunks(chunks, embeddings, document_name, document_hash):
     
 #SEMANTIC SEARCH
 
+
 def search_similar_chunks(query_embedding, limit=3):
 
     client = get_qdrant_client()
@@ -87,22 +88,42 @@ def search_similar_chunks(query_embedding, limit=3):
     results = client.query_points(
         collection_name=COLLECTION_NAME,
         query=query_embedding.tolist(),
-        limit=limit,
+        limit=limit * 2,
         with_payload=True
     )
 
-    return results.points
+    unique_results = []
+    seen_chunks = set()
+
+    for point in results.points:
+
+        key = (
+            point.payload["document_name"],
+            point.payload["chunk_index"]
+        )
+
+        if key not in seen_chunks:
+            seen_chunks.add(key)
+            unique_results.append(point)
+
+        if len(unique_results) == limit:
+            break
+
+    return unique_results
 
 #DUPLICATE EMBEDDINGS HANDLING
 
-def document_exists(document_hash: str) -> bool:
-
+def document_exists(document_name: str, document_hash: str) -> bool:
     client = get_qdrant_client()
 
     results = client.scroll(
         collection_name=COLLECTION_NAME,
         scroll_filter=Filter(
             must=[
+                FieldCondition(
+                    key="document_name",
+                    match=MatchValue(value=document_name)
+                ),
                 FieldCondition(
                     key="document_hash",
                     match=MatchValue(value=document_hash)
@@ -115,5 +136,52 @@ def document_exists(document_hash: str) -> bool:
     )
 
     points, _ = results
+    return len(points) > 0
+
+
+# SAME DOC WITH DIFFERENT CONTENTS UPDATE HANDLING
+
+
+def document_name_exists(document_name: str) -> bool:
+
+    client = get_qdrant_client()
+
+    results = client.scroll(
+        collection_name=COLLECTION_NAME,
+        scroll_filter=Filter(
+            must=[
+                FieldCondition(
+                    key="document_name",
+                    match=MatchValue(value=document_name)
+                )
+            ]
+        ),
+        limit=1,
+        with_payload=False,
+        with_vectors=False
+    )
+
+    points, _ = results
 
     return len(points) > 0
+
+
+def delete_document(document_name: str):
+
+    client = get_qdrant_client()
+
+    client.delete(
+        collection_name=COLLECTION_NAME,
+        points_selector=Filter(
+            must=[
+                FieldCondition(
+                    key="document_name",
+                    match=MatchValue(value=document_name)
+                )
+            ]
+        ),
+        wait=True
+    )
+
+    print(f"Deleted old chunks for: {document_name}")
+
