@@ -2,9 +2,8 @@
 import os
 import tempfile
 from pathlib import Path
-
 from fastapi import APIRouter, UploadFile, File, HTTPException
-
+from app.database.cache import clear_chat_cache
 from app.ingestion.document_loader import process_document
 from app.ingestion.text_chunker import chunk_text
 from app.ingestion.embeddings import generate_embeddings
@@ -57,6 +56,9 @@ def upload_document(file: UploadFile = File(...)):
 
         document_hash = calculate_file_hash(temp_path)
 
+        # Ensure the Qdrant collection exists.
+        create_collection()
+        
         # Avoid processing an identical document twice.
         if document_exists(file.filename, document_hash):
             return {
@@ -84,8 +86,6 @@ def upload_document(file: UploadFile = File(...)):
 
         embeddings = generate_embeddings(chunks)
 
-        # Ensure the Qdrant collection exists.
-        create_collection()
 
         # Replace an older document if the filename is already in use.
         if document_name_exists(file.filename):
@@ -97,6 +97,7 @@ def upload_document(file: UploadFile = File(...)):
             document_name=file.filename,
             document_hash=document_hash
         )
+        clear_chat_cache()
 
         return {
             "message": "Document uploaded and processed successfully",
@@ -136,6 +137,7 @@ def remove_document(document_name: str):
             )
 
         delete_document(document_name)
+        clear_chat_cache()
 
         return {
             "message": "Document deleted successfully",
